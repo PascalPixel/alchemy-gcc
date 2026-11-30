@@ -19,7 +19,7 @@ tree_sha256 = $$(cd $(ROOT)/$(1) && find . -type f ! -name .DS_Store | LC_ALL=C 
 # sums only the files git tracks under agbcc/, never what the build leaves.
 AGBCC_SHA256 := f40f4b985d443e47cbc85ae399a3ec5464a460f00905557d5711264315a919f9
 agbcc_sha256 = $$(cd $(ROOT) && git ls-files -z agbcc | LC_ALL=C xargs -0 $(SHA256SUM) | $(SHA256SUM) | cut -c1-64)
-.PHONY: all clean gcc libiberty arm old-agbcc source-check generated-check
+.PHONY: all clean gcc libiberty arm old-agbcc source-check generated-check toolchain install
 all: gcc arm old-agbcc
 arm:
 	$(MAKE) -C arm
@@ -57,6 +57,88 @@ generated-check: gcc
 	@cd build/gcc && if grep -l -F -e '$(ROOT)' -e '"/' $(GENERATED); then printf 'generated tables name an absolute path\n'; exit 1; fi
 	@cd build/gcc && $(SHA256SUM) -c $(ROOT)/config/generated.sha256 >/dev/null || { printf 'generated tables differ from config/generated.sha256\n'; exit 1; }
 	@printf 'generated tables match config/generated.sha256\n'
+
+# What Alchemy builds with, staged in build/alchemy-gcc and copied into an
+# Alchemy checkout's tools/alchemy-gcc by `make install`, as pret's install.sh
+# fills a decompilation's tools/agbcc: the three C generators, GAS 2.10 from
+# the GNU release (it assembles their output), and the eight libgcc members the
+# games link. ALCHEMY names the checkout; by default it sits beside this folder.
+ALCHEMY ?= ../alchemy
+STAGE := build/alchemy-gcc
+TARGET_AR ?= arm-none-eabi-ar
+install: toolchain
+	@test -f '$(ALCHEMY)/rom.sha1' || { printf 'no Alchemy checkout at %s: clone it beside this folder, or name it with ALCHEMY=\n' '$(ALCHEMY)' >&2; exit 1; }
+	rm -rf '$(ALCHEMY)/tools/alchemy-gcc'
+	@mkdir -p '$(ALCHEMY)/tools'
+	cp -R $(STAGE) '$(ALCHEMY)/tools/alchemy-gcc'
+toolchain: all generated-check
+	$(MAKE) -C arm probe
+	@mkdir -p $(STAGE)
+	cp build/gcc/xgcc build/gcc/cpp0 build/gcc/tradcpp0 build/gcc/cc1 $(STAGE)/
+	cp arm/build/gcc/cc1 $(STAGE)/gcc2952_arm
+	cp agbcc/gcc/old_agbcc $(STAGE)/old_agbcc
+	$(MAKE) $(STAGE)/as
+	$(MAKE) $(STAGE)/libgcc.a
+
+# tc-arm.c's rotate_left shifts a 32-bit value by 32 when n is 0, which is
+# undefined; Apple clang at -O2 then rejects every ARM immediate. Masking the
+# count gives the rotation the macro means and changes no output. The fix is
+# made to a copy, so binutils-2.10 stays as GNU released it.
+# Git keeps no file times, so every file of the copy is given the release's
+# date: with no file newer than another, make regenerates nothing.
+# The arm-elf assembler builds no lexer, but its configure stops unless
+# running lex leaves a lex.yy.c: `touch` is the stand-in its own Makefile uses.
+GAS_CFLAGS := -O2 -std=gnu89 -D_POSIX_C_SOURCE=200809L -DNSIG=32 -Wno-implicit-int \
+              -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types -fcommon
+$(STAGE)/as: | source-check
+	rm -rf build/binutils-2.10 build/gas
+	@mkdir -p build
+	cp -R binutils-2.10 build/
+	find build/binutils-2.10 -exec touch -t 200006130000 {} +
+	sed -i.orig 's/v >> (32 - n))/v >> ((32 - n) \& 31))/' build/binutils-2.10/gas/config/tc-arm.c
+	grep -q 'v >> ((32 - n) & 31))' build/binutils-2.10/gas/config/tc-arm.c
+	mkdir -p build/gas
+	cd build/gas && LEX='touch lex.yy.c' CC='$(CC) $(HOST_MODEL)' CFLAGS='$(GAS_CFLAGS)' \
+	    ../binutils-2.10/configure --target=arm-elf --build=i686-unknown-linux-gnu \
+	    --host=i686-unknown-linux-gnu --disable-nls --disable-shared
+	env -u MAKEFLAGS -u MFLAGS $(MAKE) -C build/gas MAKEINFO=true all-gas
+	@mkdir -p $(@D)
+	cp build/gas/gas/as-new $@
+
+# libgcc: Thumb, no interworking, each member from the source and the
+# -DL<member> switch GCC's own library rules (gcc/config/arm/t-arm-elf) give it.
+LIBGCC_WORK := build/libgcc
+LIBGCC_MEMBERS := _call_via_rX _addsub_df _si_to_df _df_to_si _pack_df _unpack_df _thenan_df _lshrdi3
+LIBGCC_CFLAGS := -O2 -mthumb -mcpu=arm7tdmi -nostdinc -DCROSS_COMPILE -DIN_GCC -DIN_LIBGCC2 \
+                 -D__GCC_FLOAT_NOT_NEEDED -Dinhibit_libc -fno-inline -isystem $(ROOT)/gcc/ginclude
+LIBGCC_INCLUDES := -I$(ROOT)/gcc -I$(ROOT)/gcc/config -I$(ROOT)/include
+LIBGCC_CC := $(ROOT)/$(STAGE)/xgcc -B$(ROOT)/$(STAGE)/ $(LIBGCC_CFLAGS)
+LIBGCC_TOOLS := | $(STAGE)/xgcc $(STAGE)/as
+
+$(STAGE)/libgcc.a: $(addprefix $(LIBGCC_WORK)/,$(addsuffix .o,$(LIBGCC_MEMBERS)))
+	@mkdir -p $(@D)
+	rm -f $@
+	cd $(LIBGCC_WORK) && $(TARGET_AR) crsD $(ROOT)/$@ $(notdir $^)
+
+$(LIBGCC_WORK)/_call_via_rX.o: gcc/config/arm/lib1funcs.asm $(LIBGCC_TOOLS)
+	@mkdir -p $(@D)
+	cp $< $(@D)/lib1funcs.asm
+	cd $(@D) && $(LIBGCC_CC) $(LIBGCC_INCLUDES) -DL_call_via_rX -xassembler-with-cpp lib1funcs.asm -c -o $(@F)
+
+$(LIBGCC_WORK)/dp-bit.c: gcc/config/fp-bit.c
+	@mkdir -p $(@D)
+	printf '#ifndef __ARMEB__\n#define FLOAT_BIT_ORDER_MISMATCH\n#define FLOAT_WORD_ORDER_MISMATCH\n#endif\n' > $@
+	cat $< >> $@
+
+LIBGCC_DPBIT := _addsub_df _si_to_df _df_to_si _pack_df _unpack_df _thenan_df
+$(addprefix $(LIBGCC_WORK)/,$(addsuffix .o,$(LIBGCC_DPBIT))): $(LIBGCC_WORK)/%.o: $(LIBGCC_WORK)/dp-bit.c $(LIBGCC_TOOLS)
+	cd $(@D) && $(LIBGCC_CC) $(LIBGCC_INCLUDES) -DFINE_GRAINED_LIBRARIES -DL$* $(ROOT)/$< -c -o $(@F)
+
+$(LIBGCC_WORK)/_lshrdi3.o: gcc/libgcc2.c $(LIBGCC_TOOLS)
+	@mkdir -p $(@D)
+	cp config/arm/tconfig.h config/arm/tm.h $(@D)/
+	cd $(@D) && $(LIBGCC_CC) -I. $(LIBGCC_INCLUDES) -DL_lshrdi3 $(ROOT)/$< -c -o $(@F)
+
 clean:
 	rm -rf build
 	$(MAKE) -C arm clean

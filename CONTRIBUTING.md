@@ -24,7 +24,8 @@ anything it produces.
   them, and `make source-check` checks each against its SHA-256 pin. The ARM
   compiler (`make -C arm`) is built from a patched copy of GCC 2.95.2: its host
   fixes go in `arm/host.patch`, one headed section per change, each saying why
-  it can't change the output.
+  it can't change the output. The assembler is built from a copy of binutils
+  2.10 with its one host fix, in the Makefile.
 - Every recipe takes the host compiler and the host model from `config/host.mk`:
   GCC's 32-bit integer model, signed `char`, wrapping arithmetic, no type-based
   aliasing and no fused multiply-add, whatever the host. On i386, pass
@@ -35,10 +36,9 @@ out the same on every host, and `make -C arm probe`, which compiles small C
 files that reach the places where a host could change GCC 2.95.2's output and
 compares them with the output of a 32-bit Linux build.
 
-Then show that your fix changes nothing Alchemy builds. In an Alchemy checkout,
-point the `alchemy-gcc` submodule at your change, delete `tools/out/compilers`
-so that Alchemy builds the compilers again, and run `make`: it must report `OK`
-for all twelve editions.
+Then show that your fix changes nothing Alchemy builds: run `make install` into
+an Alchemy checkout beside this folder, and `make` there must report `OK` for
+all twelve editions.
 
 ## Which compiler builds what
 

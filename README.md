@@ -1,7 +1,7 @@
 # 🌋 Alchemy GCC
 
 The compilers that build [Alchemy](https://github.com/PascalPixel/alchemy), the
-byte-for-byte reconstruction of the Golden Sun games for the Game Boy Advance.
+reconstructed source of the Golden Sun games for the Game Boy Advance.
 
 | Compiler    | Source                                                                                                                        | Builds                         |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
@@ -9,23 +9,27 @@ byte-for-byte reconstruction of the Golden Sun games for the Game Boy Advance.
 | GCC 2.95.2  | The GNU release, unmodified in `gcc-2.95.2/`                                                                                  | Both games' ARM C              |
 | old_agbcc   | [pret/agbcc](https://github.com/pret/agbcc) at commit `da598c1`, vendored unmodified in `agbcc/`                              | The sound and save code        |
 
-`binutils-2.10/` holds GNU's binutils 2.10 release, unmodified, from which
-Alchemy builds its assembler. These are reconstruction choices, not Camelot's or
+`binutils-2.10/` holds GNU's binutils 2.10 release, unmodified, from which its
+assembler is built. These are reconstruction choices, not Camelot's or
 Nintendo's own tools: matching shows that they produce the games' code, not that
 they are the exact compilers Camelot ran.
 
 ## Build
 
-Alchemy builds these the first time you run its `make`. To build them on their
-own:
+Clone this repository beside Alchemy and install the compilers into it, as pret
+installs agbcc:
 
 ```sh
+git clone https://github.com/PascalPixel/alchemy
 git clone https://github.com/PascalPixel/alchemy-gcc
-cd alchemy-gcc
-make
+make -C alchemy-gcc install
 ```
 
-It needs a C compiler, Make and patch, and no network.
+`make install` builds the three compilers, the assembler and the eight libgcc
+members the games link, checks them, and copies them into
+`../alchemy/tools/alchemy-gcc/`; name another checkout with
+`ALCHEMY=/path/to/alchemy`. `make` alone builds without installing. It needs a C
+compiler, Make, patch and `arm-none-eabi-ar`, and no network.
 
 ## Credits
 
