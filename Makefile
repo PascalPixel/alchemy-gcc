@@ -25,7 +25,11 @@ arm:
 	$(MAKE) -C arm
 old-agbcc: source-check
 	$(MAKE) -C agbcc/gcc old -j1 CC="$(CC) $(HOST_MODEL)"
+# The repository's own Markdown is README.md and CONTRIBUTING.md alone; the .md
+# files under gcc/, gcc-2.95.2/ and agbcc/ are GCC machine descriptions.
+OWN_MARKDOWN = cd $(ROOT) && git ls-files '*.md' ':!gcc/' ':!gcc-2.95.2/' ':!agbcc/' ':!binutils-2.10/' | tr '\n' ' '
 source-check:
+	@test "$$($(OWN_MARKDOWN))" = 'CONTRIBUTING.md README.md ' || { printf 'the only Markdown here is README.md and CONTRIBUTING.md: %s\n' "$$($(OWN_MARKDOWN))"; exit 1; }
 	@test "$(agbcc_sha256)" = '$(AGBCC_SHA256)' || { printf 'agbcc differs from pret/agbcc at da598c1\n'; exit 1; }
 	@test "$(call tree_sha256,gcc-2.95.2)" = '$(GCC2952_SHA256)' || { printf 'gcc-2.95.2 differs from the GNU release\n'; exit 1; }
 	@test "$(call tree_sha256,binutils-2.10)" = '$(BINUTILS210_SHA256)' || { printf 'binutils-2.10 differs from the GNU release\n'; exit 1; }

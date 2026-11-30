@@ -53,7 +53,11 @@ $(BUILD)/Makefile: $(SOURCE)/.prepared Makefile ../config/host.mk
 	cd $(BUILD) && CC='$(HOST_CC)' CFLAGS='-O2' $(ROOT)/$(SOURCE)/configure --target=arm-elf --host=i686-pc-linux-gnu --build=i686-pc-linux-gnu --enable-languages=c --disable-nls --without-headers
 
 # Each probe must give, byte for byte, the assembler text and the diagnostics
-# recorded from a 32-bit Linux build of the same source (probe/README.md).
+# recorded from a 32-bit Linux build of the same source, the host it was
+# written for, with only the cast-as-lvalue fix. The probes are written for
+# this, with no game code: cmpz.c compares with constants that are negative as
+# a 32-bit HOST_WIDE_INT, warn.c and error.c format diagnostics through GCC's
+# variadic functions, and const.c holds floating constants.
 probe: $(PROBES:%=probe-%)
 probe-%: all
 	mkdir -p $(BUILD)/probe
