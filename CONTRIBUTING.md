@@ -37,8 +37,9 @@ files that reach the places where a host could change GCC 2.95.2's output and
 compares them with the output of a 32-bit Linux build.
 
 Then show that your fix changes nothing Alchemy builds: run `make install` into
-an Alchemy checkout beside this folder, and `make` there must report `OK` for
-all twelve editions.
+an Alchemy checkout beside this folder, then `make clean` and `make` there.
+`make` must report `OK` for all twelve editions; without the clean it would
+only relink what the old compilers built.
 
 ## Which compiler builds what
 
